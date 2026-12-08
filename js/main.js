@@ -3,37 +3,49 @@ const ThemeManager = {
     init() {
         this.themeToggle = document.getElementById('theme-toggle');
         this.body = document.body;
-        
+
         if (!this.themeToggle) return;
 
-        // 每次访问时根据时间设置主题
-        this.setThemeByTime();
-        
-        // 更新图标
-        this.updateIcon();
+        // 优先使用用户上次手动选择的主题，否则按时间自动判断
+        const savedTheme = this.getSavedTheme();
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+            this.body.classList.toggle('dark-theme', savedTheme === 'dark');
+        } else {
+            this.setThemeByTime();
+        }
 
-        // 绑定点击事件
+        this.updateIcon();
         this.themeToggle.addEventListener('click', () => this.toggleTheme());
+    },
+
+    getSavedTheme() {
+        try {
+            return localStorage.getItem('theme');
+        } catch {
+            return null;
+        }
     },
 
     setThemeByTime() {
         const hour = new Date().getHours();
-        // 早上6点到晚上6点使用日间模式
+        // 早上 8 点到下午 5 点使用日间模式（与注释保持一致）
         const isDayTime = hour >= 8 && hour < 17;
         this.body.classList.toggle('dark-theme', !isDayTime);
-        // 不保存到 localStorage，每次访问都重新检测
     },
 
     toggleTheme() {
         this.body.classList.toggle('dark-theme');
         const isDark = this.body.classList.contains('dark-theme');
-        // 手动切换时也不保存设置
+        try {
+            localStorage.setItem('theme', isDark ? 'dark' : 'light');
+        } catch {
+            // 隐私模式下 localStorage 不可用，忽略即可
+        }
         this.updateIcon();
     },
 
     updateIcon() {
-        const isDark = this.body.classList.contains('dark-theme');
-        this.themeToggle.innerHTML = isDark ? '<i class="fas fa-sun"></i>' : '<i class="fas fa-moon"></i>';
+        // 主题图标已由 CSS 依据 body.dark-theme 自动切换（内联 SVG），无需 JS 干预
     }
 };
 
@@ -41,29 +53,44 @@ const ThemeManager = {
 const LanguageManager = {
     init() {
         this.langToggle = document.getElementById('lang-toggle');
-        if (!this.langToggle) return;
 
-        // 从本地存储加载语言设置，如果没有则默认使用英文
-        this.currentLang = localStorage.getItem('language');
-        if (!this.currentLang) {
-            this.currentLang = 'en';
-            localStorage.setItem('language', 'en');
+        // 从本地存储加载语言设置，如果没有则默认使用英文（localStorage 可能不可用）
+        try {
+            this.currentLang = localStorage.getItem('language');
+        } catch {
+            this.currentLang = null;
         }
-        
+        if (this.currentLang !== 'zh' && this.currentLang !== 'en') {
+            this.currentLang = 'en';
+        }
+
+        // 没有语言开关的页面（如学习资源页）固定使用中文
+        if (!this.langToggle) {
+            this.currentLang = 'zh';
+        }
+
         // 设置开关状态
-        this.langToggle.checked = this.currentLang === 'zh';
-        
+        if (this.langToggle) {
+            this.langToggle.checked = this.currentLang === 'zh';
+        }
+
         // 应用语言设置
         document.documentElement.setAttribute('lang', this.currentLang);
         this.updateContent();
 
         // 绑定事件
-        this.langToggle.addEventListener('change', () => this.toggleLanguage());
+        if (this.langToggle) {
+            this.langToggle.addEventListener('change', () => this.toggleLanguage());
+        }
     },
 
     toggleLanguage() {
         this.currentLang = this.langToggle.checked ? 'zh' : 'en';
-        localStorage.setItem('language', this.currentLang);
+        try {
+            localStorage.setItem('language', this.currentLang);
+        } catch {
+            // 隐私模式下忽略存储失败
+        }
         document.documentElement.setAttribute('lang', this.currentLang);
         this.updateContent();
     },
@@ -74,18 +101,20 @@ const LanguageManager = {
             const key = element.getAttribute('data-i18n');
             const translation = this.getNestedTranslation(translations[this.currentLang], key);
             if (translation) {
+                const asHtml = element.getAttribute('data-i18n-html') === 'true';
+                const assign = (value) => {
+                    if (element.tagName.toLowerCase() === 'meta') {
+                        element.setAttribute('content', value);
+                    } else if (asHtml) {
+                        element.innerHTML = value;
+                    } else {
+                        element.textContent = value;
+                    }
+                };
                 if (typeof translation === 'object' && translation[this.currentLang]) {
-                    if (element.tagName.toLowerCase() === 'meta') {
-                        element.setAttribute('content', translation[this.currentLang]);
-                    } else {
-                        element.textContent = translation[this.currentLang];
-                    }
+                    assign(translation[this.currentLang]);
                 } else {
-                    if (element.tagName.toLowerCase() === 'meta') {
-                        element.setAttribute('content', translation);
-                    } else {
-                        element.textContent = translation;
-                    }
+                    assign(translation);
                 }
             }
         });
@@ -95,8 +124,9 @@ const LanguageManager = {
     },
 
     getNestedTranslation(obj, path) {
+        if (!obj || !path) return null;
         return path.split('.').reduce((prev, curr) => {
-            return prev ? prev[curr] : null;
+            return prev && typeof prev === 'object' ? prev[curr] : null;
         }, obj);
     },
 
@@ -371,9 +401,14 @@ const SocialManager = {
         // 邮箱复制
         const emailContainer = document.querySelector('.email-container');
         if (emailContainer) {
-            const email = 'ppy@paangbaobao.cn';
-            emailContainer.addEventListener('click', () => {
-                this.copyToClipboard(email, '邮箱已复制！');
+            const email = '2764357258@qq.com';
+            const copyEmail = () => this.copyToClipboard(email, 'contact.email');
+            emailContainer.addEventListener('click', copyEmail);
+            emailContainer.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    copyEmail();
+                }
             });
         }
 
@@ -381,8 +416,13 @@ const SocialManager = {
         const wechatContainer = document.querySelector('.wechat-container');
         if (wechatContainer) {
             const wechat = 'x.xPPY9991';
-            wechatContainer.addEventListener('click', () => {
-                this.copyToClipboard(wechat, '微信号已复制！');
+            const copyWechat = () => this.copyToClipboard(wechat, 'contact.wechat');
+            wechatContainer.addEventListener('click', copyWechat);
+            wechatContainer.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    copyWechat();
+                }
             });
         }
 
@@ -403,12 +443,33 @@ const SocialManager = {
         }
     },
 
-    async copyToClipboard(text, successMessage) {
+    t(key, fallback) {
+        const lang = (typeof LanguageManager !== 'undefined' && LanguageManager.currentLang) || 'en';
+        const value = LanguageManager.getNestedTranslation(
+            (typeof translations !== 'undefined' && translations[lang]) || {}, key
+        );
+        return value || fallback;
+    },
+
+    async copyToClipboard(text, successKey) {
         try {
-            await navigator.clipboard.writeText(text);
-            this.showToast(successMessage);
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                // 非 HTTPS 环境降级方案
+                const input = document.createElement('textarea');
+                input.value = text;
+                input.style.position = 'fixed';
+                input.style.opacity = '0';
+                document.body.appendChild(input);
+                input.select();
+                const ok = document.execCommand('copy');
+                input.remove();
+                if (!ok) throw new Error('copy failed');
+            }
+            this.showToast(this.t(successKey, 'Copied!'));
         } catch {
-            this.showToast('复制失败，请手动复制');
+            this.showToast(this.t('contact.copyFailed', 'Copy failed, please copy manually'));
         }
     },
 
@@ -492,7 +553,7 @@ const SkillManager = {
             useImage: true,
             imagePath: 'images/云服务.png'
         },
-        'ai': { bg: 'rgba(0, 255, 255, 0.15)', glow: 'rgba(0, 255, 255, 0.3)', icon: 'fas fa-robot' },
+        'ai': { bg: 'rgba(0, 255, 255, 0.15)', glow: 'rgba(0, 255, 255, 0.3)' },
         'database': { bg: 'rgba(255, 140, 0, 0.15)', glow: 'rgba(255, 140, 0, 0.3)' }
     },
 
@@ -534,6 +595,7 @@ const SkillManager = {
     applyIconStyle(item, skillType) {
         const isDark = document.body.classList.contains('dark-theme');
         const iconContainer = item.querySelector('.skill-icon');
+        if (!iconContainer) return;
         const iconElement = iconContainer.querySelector('i, img');
         const colors = this.iconColors[skillType] || { bg: 'rgba(150, 150, 150, 0.15)', glow: 'rgba(150, 150, 150, 0.3)' };
 
@@ -551,7 +613,7 @@ const SkillManager = {
                 0 0 15px ${colors.glow},
                 inset 0 0 20px ${colors.glow}
             `;
-            
+
             if (iconElement) {
                 if (colors.useImage) {
                     // 图片特殊处理
@@ -562,6 +624,17 @@ const SkillManager = {
                     iconElement.style.textShadow = `0 0 10px ${colors.glow}`;
                     iconElement.style.filter = `drop-shadow(0 0 3px ${colors.glow})`;
                 }
+            }
+        } else {
+            // 切回日间必须清除暗色写入的内联前景/辉光/位移，
+            // 否则白色图标与辉光残留在浅色图标底上不可见（同类"白字白底"问题）
+            iconContainer.style.boxShadow = '';
+            iconContainer.style.transform = '';
+            if (iconElement) {
+                iconElement.style.color = '';
+                iconElement.style.textShadow = '';
+                iconElement.style.filter = '';
+                iconElement.style.transform = '';
             }
         }
     },
@@ -647,221 +720,20 @@ const SkillManager = {
     }
 };
 
-// 添加延迟加载功能
-document.addEventListener('DOMContentLoaded', function() {
-    // 使用 Intersection Observer 延迟加载项目部分
-    const projectsSection = document.querySelector('.projects-section');
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('visible');
-                observer.unobserve(entry.target);
-            }
-        });
-    }, {
-        threshold: 0.1
-    });
-
-    if (projectsSection) {
-        observer.observe(projectsSection);
-    }
-});
-
-// 优化滚动性能
-let scrollTimeout;
-window.addEventListener('scroll', function() {
-    if (!scrollTimeout) {
-        scrollTimeout = setTimeout(function() {
-            scrollTimeout = null;
-            // 处理滚动相关的操作
-        }, 66); // 约15fps的频率
-    }
-});
-
-// 优化调整窗口大小的性能
-let resizeTimeout;
-window.addEventListener('resize', function() {
-    if (!resizeTimeout) {
-        resizeTimeout = setTimeout(function() {
-            resizeTimeout = null;
-            // 执行调整窗口大小相关的操作
-        }, 66);
-    }
-}, { passive: true });
-
-// 添加欢迎框管理模块
-const WelcomeManager = {
-    init() {
-        this.welcomeBox = document.querySelector('.welcome-box');
-        this.welcomeText = document.querySelector('.welcome-text');
-        if (!this.welcomeBox || !this.welcomeText) return;
-
-        this.getLocationAndShow();
-    },
-
-    async getLocationAndShow() {
-        try {
-            const response = await fetch('https://ip.useragentinfo.com/json');
-            if (!response.ok) throw new Error('Failed to get location');
-            
-            const data = await response.json();
-            if (!data || (!data.country && !data.region && !data.city)) {
-                throw new Error('No location data available');
-            }
-
-            const location = this.formatLocation(data);
-            const greeting = this.getGreeting();
-            
-            const welcomeMessage = this.getCurrentLang() === 'zh'
-                ? `${greeting}，欢迎来自${location}的朋友`
-                : `${greeting}, welcome friend from ${location}`;
-            
-            this.welcomeText.textContent = welcomeMessage;
-            
-            // 显示欢迎框
-            this.welcomeBox.classList.add('show');
-
-            setTimeout(() => {
-                this.welcomeBox.classList.remove('show');
-            }, 8000);
-
-        } catch (error) {
-            console.warn('Failed to get location:', error);
-        }
-    },
-
-    getGreeting() {
-        const hour = new Date().getHours();
-        const isZh = this.getCurrentLang() === 'zh';
-        
-        if (hour >= 5 && hour < 12) {
-            return isZh ? '早上好' : 'Good morning';
-        } else if (hour >= 12 && hour < 18) {
-            return isZh ? '下午好' : 'Good afternoon';
-        } else {
-            return isZh ? '晚上好' : 'Good evening';
-        }
-    },
-
-    getCurrentLang() {
-        return document.documentElement.getAttribute('lang') || 'en';
-    },
-
-    formatLocation(data) {
-        const isZh = this.getCurrentLang() === 'zh';
-        try {
-            // 扩展地点名称映射
-            const zhLocationMap = {
-                country: {
-                    'China': '中国',
-                    'United States': '美国',
-                    'Japan': '日本',
-                    'Korea': '韩国',
-                    'United Kingdom': '英国',
-                    'Germany': '德国',
-                    'France': '法国',
-                    'Russia': '俄罗斯',
-                    'Canada': '加拿大',
-                    'Australia': '澳大利亚'
-                },
-                region: {
-                    // 直辖市
-                    'Beijing': '北京市',
-                    'Shanghai': '上海市',
-                    'Tianjin': '天津市',
-                    'Chongqing': '重庆市',
-                    // 省份
-                    'Guangdong': '广东省',
-                    'Zhejiang': '浙江省',
-                    'Jiangsu': '江苏省',
-                    'Fujian': '福建省',
-                    'Shandong': '山东省',
-                    'Hubei': '湖北省',
-                    'Hunan': '湖南省',
-                    'Henan': '河南省',
-                    'Hebei': '河北省',
-                    'Sichuan': '四川省',
-                    'Shanxi': '山西省',
-                    'Shaanxi': '陕西省',
-                    'Yunnan': '云南省',
-                    'Guizhou': '贵州省',
-                    'Jiangxi': '江西省',
-                    'Anhui': '安徽省',
-                    'Liaoning': '辽宁省',
-                    'Jilin': '吉林省',
-                    'Heilongjiang': '黑龙江省',
-                    'Hainan': '海南省',
-                    'Gansu': '甘肃省',
-                    'Qinghai': '青海省',
-                    // 自治区
-                    'Guangxi': '广西壮族自治区',
-                    'Inner Mongolia': '内蒙古自治区',
-                    'Tibet': '西藏自治区',
-                    'Ningxia': '宁夏回族自治区',
-                    'Xinjiang': '新疆维吾尔自治区',
-                    // 特别行政区
-                    'Hong Kong': '香港特别行政区',
-                    'Macau': '澳门特别行政区',
-                    'Taiwan': '台湾省'
-                }
-            };
-
-            if (isZh) {
-                // 中文模式
-                let location = '';
-                if (data.country) {
-                    location += zhLocationMap.country[data.country] || data.country;
-                }
-                if (data.region) {
-                    location += zhLocationMap.region[data.region] || data.region;
-                }
-                if (data.city) {
-                    // 对直辖市做特殊处理
-                    if (['北京市', '上海市', '天津市', '重庆市'].includes(zhLocationMap.region[data.region])) {
-                        location = zhLocationMap.region[data.region];
-                    } else {
-                        location += data.city;
-                    }
-                }
-                return location || '互联网';
-            } else {
-                // 英文模式
-                const parts = [];
-                
-                // 处理城市名称
-                if (data.city_en || data.city) {
-                    parts.push(data.city_en || data.city);
-                }
-                
-                // 处理地区名称
-                if (data.region_en || data.region) {
-                    parts.push(data.region_en || data.region);
-                }
-                
-                // 处理国家名称
-                if (data.country_en || data.country) {
-                    parts.push(data.country_en || data.country);
-                }
-                
-                return parts.length > 0 ? parts.join(', ') : 'the Internet';
-            }
-        } catch (error) {
-            return isZh ? '互联网' : 'the Internet';
-        }
-    }
-};
-
 // 移动端菜单处理
 document.addEventListener('DOMContentLoaded', function() {
     const menuToggle = document.querySelector('.mobile-menu-toggle');
     const navLinks = document.querySelector('.nav-links');
     const body = document.body;
-    
+
+    // resources.html 等页面没有移动端菜单按钮，直接跳过，避免空引用报错
+    if (!menuToggle || !navLinks) return;
+
     menuToggle.addEventListener('click', function() {
         navLinks.classList.toggle('active');
         body.classList.toggle('menu-open');
     });
-    
+
     // 点击导航链接后自动关闭菜单
     document.querySelectorAll('.nav-links a').forEach(link => {
         link.addEventListener('click', () => {
@@ -869,7 +741,7 @@ document.addEventListener('DOMContentLoaded', function() {
             body.classList.remove('menu-open');
         });
     });
-    
+
     // 点击页面其他区域关闭菜单
     document.addEventListener('click', (e) => {
         if (!e.target.closest('.navbar')) {
@@ -879,10 +751,10 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-// 添加移动端性能优化
+// 延迟加载图片（data-src）
 document.addEventListener('DOMContentLoaded', function() {
-    // 延迟加载图片
     const lazyImages = document.querySelectorAll('img[data-src]');
+    if (!lazyImages.length) return;
     const imageObserver = new IntersectionObserver((entries, observer) => {
         entries.forEach(entry => {
             if (entry.isIntersecting) {
@@ -893,20 +765,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     });
-
     lazyImages.forEach(img => imageObserver.observe(img));
-
-    // 优化滚动性能
-    let ticking = false;
-    window.addEventListener('scroll', () => {
-        if (!ticking) {
-            requestAnimationFrame(() => {
-                // 处理滚动相关的操作
-                ticking = false;
-            });
-            ticking = true;
-        }
-    }, { passive: true });
 });
 
 // 初始化
@@ -917,7 +776,6 @@ document.addEventListener('DOMContentLoaded', () => {
     ShootingStarManager.init();
     SocialManager.init();
     SkillManager.init();
-    WelcomeManager.init();
 });
 
 // 在文件末尾添加项目板块的动画初始化
@@ -946,13 +804,15 @@ document.addEventListener('DOMContentLoaded', function() {
         const link = card.querySelector('.project-title-link');
         if (link) {
             const originalHref = link.getAttribute('href');
+            // 占位项目（href="#" 或 javascript:）不可点击，避免打开空页面
+            if (!originalHref || originalHref === '#' || originalHref.startsWith('javascript:')) return;
             card.addEventListener('click', (e) => {
-                // 如果点击的是链接本身其子元素，不做理
+                // 如果点击的是链接本身或其子元素，交给链接处理
                 if (e.target.closest('.project-link') || e.target.closest('.project-title-link')) {
                     return;
                 }
                 // 否则整个卡片可点
-                window.open(originalHref, '_blank');
+                window.open(originalHref, '_blank', 'noopener,noreferrer');
             });
         }
     });
@@ -1002,11 +862,14 @@ const ConceptImageManager = {
         if (!this.images.length) return;
 
         this.images.forEach(image => {
-            // 创建容器并包裹图片
-            const container = document.createElement('div');
-            container.className = 'concept-image-container';
-            image.parentNode.insertBefore(container, image);
-            container.appendChild(image);
+            // 若图片已在 .concept-image-container 中则复用，避免双重嵌套
+            let container = image.parentElement;
+            if (!container || !container.classList.contains('concept-image-container')) {
+                container = document.createElement('div');
+                container.className = 'concept-image-container';
+                image.parentNode.insertBefore(container, image);
+                container.appendChild(image);
+            }
 
             // 初始化事件监听
             this.initializeEvents(container, image);
@@ -1099,9 +962,8 @@ const ConceptImageManager = {
     }
 };
 
-// 在初始化部分添加
+// 概念图片 3D 效果初始化
 document.addEventListener('DOMContentLoaded', () => {
-    // ... 其他初始化
     ConceptImageManager.init();
 });
 
@@ -1112,8 +974,11 @@ function initNavToggle() {
     
     if (!navToggle || !sideNav) return;
 
-    // 从localStorage获取之前的状态
-    const isCollapsed = localStorage.getItem('navCollapsed') === 'true';
+    // 从 localStorage 获取之前的状态（可能不可用）
+    let isCollapsed = false;
+    try {
+        isCollapsed = localStorage.getItem('navCollapsed') === 'true';
+    } catch { /* 忽略存储不可用 */ }
     if (isCollapsed) {
         sideNav.classList.add('collapsed');
         navToggle.setAttribute('data-tooltip', '展开侧栏');
@@ -1124,8 +989,9 @@ function initNavToggle() {
         const isNowCollapsed = sideNav.classList.contains('collapsed');
         // 更新提示文本
         navToggle.setAttribute('data-tooltip', isNowCollapsed ? '展开侧栏' : '收起侧栏');
-        // 保存状态到localStorage
-        localStorage.setItem('navCollapsed', isNowCollapsed);
+        try {
+            localStorage.setItem('navCollapsed', isNowCollapsed);
+        } catch { /* 忽略存储不可用 */ }
     });
 
     // 添加hover效果
@@ -1142,8 +1008,7 @@ function initNavToggle() {
     });
 }
 
-// 在初始化部分添加
+// 侧栏收缩初始化
 document.addEventListener('DOMContentLoaded', () => {
-    // ... 其他初始化
     initNavToggle();
 }); 
